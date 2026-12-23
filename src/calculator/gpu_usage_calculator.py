@@ -185,7 +185,7 @@ class GPUUsageCalculator:
         target_week_start = self.end_date - dt.timedelta(days=self.end_date.weekday())
         
         all_runs_df_without_team = self.add_team().with_columns(
-            (pl.col("date") - pl.duration(days=pl.col("date").dt.weekday())).alias("week_start")
+            (pl.col("date") - pl.duration(days=pl.col("date").dt.weekday() % 7)).alias("week_start")
         )
         keys = ["company", "week_start"]
 
