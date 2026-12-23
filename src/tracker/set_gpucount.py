@@ -3,11 +3,20 @@ from easydict import EasyDict
 import json
 import logging
 
+from src.utils.config import CONFIG
+
 # ロギングの設定
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
 # 定数
+DEFAULT_GPU_PER_NODE = 8
+# 稼働率の分母に使うノードあたりGPU数 (companies[].gpu_per_node で指定)
+GPU_PER_NODE_CONFIGS = {
+    company.company: int(company.gpu_per_node)
+    for company in CONFIG.companies
+    if "gpu_per_node" in company
+}
 TEAM_CONFIGS = {
     "stockmark-geniac": None,
     "datagrid-geniac": None,

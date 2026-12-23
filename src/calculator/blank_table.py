@@ -66,7 +66,8 @@ class BlankTable:
                 .select(
                     pl.col("company").cast(pl.Utf8),
                     pl.col("date").cast(pl.Date),
-                    pl.col("assigned_gpu_node").cast(pl.Int64),
+                    pl.col("assigned_gpu_node").cast(pl.Float64),
+                    pl.lit(1).cast(pl.Int64).alias("_assigned_days"),
                 ).filter(
                     pl.col("assigned_gpu_node") > 0
                 )
@@ -90,12 +91,13 @@ class BlankTable:
                 (pl.col("date") - pl.duration(days=(pl.col("date").dt.weekday()) % 7)).alias("week_start")
             )
             .group_by("company", "week_start")
-            .agg(pl.col("assigned_gpu_node").sum())
+            .agg(pl.col("assigned_gpu_node").sum(), pl.col("_assigned_days").sum())
             .sort("week_start", "company")
             .select(
                 pl.col("company").cast(pl.Utf8),
                 pl.col("week_start").cast(pl.Date),
-                pl.col("assigned_gpu_node").cast(pl.Int64),
+                pl.col("assigned_gpu_node").cast(pl.Float64),
+                pl.col("_assigned_days").cast(pl.Int64),
             )
         )
 
@@ -111,13 +113,15 @@ class BlankTable:
             )
             .group_by("company", "year_month")
             .agg(
-                pl.col("assigned_gpu_node").sum().alias("assigned_gpu_node")
+                pl.col("assigned_gpu_node").sum().alias("assigned_gpu_node"),
+                pl.col("_assigned_days").sum(),
             )
             .sort("year_month", "company")
             .select(
                 pl.col("company").cast(pl.Utf8),
                 pl.col("year_month").cast(pl.Utf8),
-                pl.col("assigned_gpu_node").cast(pl.Int64),
+                pl.col("assigned_gpu_node").cast(pl.Float64),
+                pl.col("_assigned_days").cast(pl.Int64),
             )
         )
 
@@ -125,10 +129,11 @@ class BlankTable:
         """日次テーブルから全期間テーブルを作成"""
         self.overall_table = (
             self.daily_table.group_by("company")
-            .agg(pl.col("assigned_gpu_node").sum())
+            .agg(pl.col("assigned_gpu_node").sum(), pl.col("_assigned_days").sum())
             .sort("company")
             .select(
                 pl.col("company").cast(pl.Utf8),
-                pl.col("assigned_gpu_node").cast(pl.Int64),
+                pl.col("assigned_gpu_node").cast(pl.Float64),
+                pl.col("_assigned_days").cast(pl.Int64),
             )
         )
