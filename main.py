@@ -46,6 +46,13 @@ def main():
     parser.add_argument("--api", type=str, help="Weights & Biases API Key")
     parser.add_argument("--start-date", type=str, help="Start date for data fetch (YYYY-MM-DD)")
     parser.add_argument("--end-date", type=str, help="End date for data fetch (YYYY-MM-DD)")
+    company_names = [company.company for company in CONFIG.companies]
+    parser.add_argument(
+        "--company",
+        type=str,
+        choices=company_names,
+        help="Only fetch and update the specified company",
+    )
     args = parser.parse_args()
 
     # API キーの処理
@@ -68,7 +75,7 @@ def main():
     print(f"Fetching data from {start_date} to {end_date}")
 
     # RunManagerの初期化と実行
-    run_manager = RunManager(date_range)
+    run_manager = RunManager(date_range, target_company=args.company)
     new_runs_df = run_manager.fetch_runs()
 
     # RunUploaderを使用してデータを処理しアップロード
@@ -76,11 +83,11 @@ def main():
     processed_df = uploader.process_and_upload_runs()
 
     # latestタグを削除
-    remove_latest_tags()
+    remove_latest_tags(target_company=args.company)
 
     # テーブルをアップデート
     calculator = GPUUsageCalculator(processed_df, date_range)
-    calculator.update_tables()
+    calculator.update_tables(target_company=args.company)
 
 if __name__ == "__main__":
     main()
