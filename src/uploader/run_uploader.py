@@ -13,6 +13,9 @@ class RunUploader:
 
     def process_and_upload_runs(self):
         old_runs_df = ArtifactHandler.read_dataset()
+        # 既存datasetが読めない/空の場合は中断（空の履歴で latest を上書きしないため）
+        if old_runs_df.is_empty():
+            raise RuntimeError("Existing dataset is empty or failed to load. Aborting to avoid overwriting history.")
         all_runs_df = DataProcessor.combine_df(new_runs_df=self.new_runs_df, old_runs_df=old_runs_df)
         ArtifactHandler.update_dataset(all_runs_df=all_runs_df, date_range=self.date_range)
         return all_runs_df
