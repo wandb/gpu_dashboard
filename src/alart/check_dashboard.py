@@ -2,9 +2,13 @@ from dataclasses import dataclass
 import datetime as dt
 from typing import List, Set
 import pytz
-from easydict import EasyDict
+import polars as pl
 import wandb
-import yaml
+
+from src.uploader.artifact_handler import ArtifactHandler
+from src.utils.config import CONFIG
+
+DATA_CHECK_DAYS = 3
 
 @dataclass
 class CompanySchedule:
@@ -17,9 +21,8 @@ class UpdateError:
     text: str
 
 class Config:
-    def __init__(self, config_path: str):
-        with open(config_path, "r") as f:
-            self.data = EasyDict(yaml.safe_load(f))
+    def __init__(self):
+        self.data = CONFIG
         self.LOCAL_TZ = pytz.timezone("Asia/Tokyo")
         self.TARGET_DATE = dt.datetime.now(self.LOCAL_TZ).date()
         self.TARGET_DATE_STR = self.TARGET_DATE.strftime("%Y-%m-%d")
@@ -39,6 +42,7 @@ class DashboardChecker:
         else:
             runs = self.get_runs()
             errors = self.check_runs(companies, runs)
+            errors.extend(self.check_recent_data(companies, ArtifactHandler.read_dataset()))
 
         self.send_alert(errors)
 
@@ -107,6 +111,26 @@ class DashboardChecker:
         if companies != set(companies_found):
             errors.append(UpdateError(title="Error of companies", text=str(companies_found)))
 
+    def check_recent_data(self, companies: Set[str], all_runs_df: pl.DataFrame) -> List[UpdateError]:
+        """直近のデータが無い、またはGPU使用率がずっと0の企業を報告する"""
+        if all_runs_df.is_empty():
+            return [UpdateError(title="Error of dataset", text="The dataset is empty or could not be read.")]
+
+        first_date = self.config.TARGET_DATE - dt.timedelta(days=DATA_CHECK_DAYS - 1)
+        period = f"{first_date} - {self.config.TARGET_DATE}"
+        recent_df = all_runs_df.filter(pl.col("date").is_between(first_date, self.config.TARGET_DATE))
+        errors = []
+        for schedule in self.get_company_schedule():
+            # 開始したばかりの企業は、確認する日数分のデータがまだ揃っていない
+            if schedule.company not in companies or schedule.start_date > first_date:
+                continue
+            company_df = recent_df.filter(pl.col("company_name") == schedule.company)
+            if company_df.is_empty():
+                errors.append(UpdateError(title="No recent data", text=f"{schedule.company}, {period}"))
+            elif not (company_df["average_gpu_utilization"].fill_null(0) > 0).any():
+                errors.append(UpdateError(title="GPU utilization is 0 or missing", text=f"{schedule.company}, {period}"))
+        return errors
+
     def send_alert(self, errors: List[UpdateError]) -> None:
         """wandbでアラートを送信する"""
         with wandb.init(
@@ -124,6 +148,6 @@ class DashboardChecker:
             wandb.alert(title=alert_title, text=msg)
 
 if __name__ == "__main__":
-    config = Config("config.yaml")
+    config = Config()
     checker = DashboardChecker(config)
     checker.check_dashboard()
