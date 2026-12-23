@@ -5,6 +5,13 @@ from pathlib import Path
 from ..utils.config import CONFIG
 from ..uploader.artifact_handler import ArtifactHandler
 
+RUN_COLUMNS = [
+    "date", "company_name", "project", "run_id", "user_name", "tags",
+    "created_at", "updated_at", "state", "duration_hour", "gpu_count",
+    "average_gpu_utilization", "average_gpu_memory",
+    "max_gpu_utilization", "max_gpu_memory", "host_name", "logged_at",
+]
+
 class DataProcessor:
     @staticmethod
     def combine_df(new_runs_df: pl.DataFrame, old_runs_df: pl.DataFrame) -> pl.DataFrame:
@@ -29,19 +36,15 @@ class DataProcessor:
 
     @staticmethod
     def set_schema(df: pl.DataFrame) -> pl.DataFrame:
-        """Dataframeのdata型をcastする"""
-        try:
-            new_runs_df = df.with_columns(
-                pl.col("run_id").cast(pl.Utf8),
-                #pl.col("assigned_gpu_node").cast(pl.Int64),
-                pl.col("duration_hour").cast(pl.Float64),
-                pl.col("gpu_count").cast(pl.Int64),
-                pl.col("average_gpu_utilization").cast(pl.Float64),
-                pl.col("average_gpu_memory").cast(pl.Float64),
-                pl.col("max_gpu_utilization").cast(pl.Float64),
-                pl.col("max_gpu_memory").cast(pl.Float64),
-            )
-            return new_runs_df
-        except:
-            print("!!! Failed to cast data type !!!")
-            return pl.DataFrame()
+        """Dataframeのdata型をcastし、列の順番を揃える"""
+        if "user_name" not in df.columns:
+            df = df.with_columns(pl.lit("unknown").alias("user_name"))
+        return df.with_columns(
+            pl.col("run_id").cast(pl.Utf8),
+            pl.col("duration_hour").cast(pl.Float64),
+            pl.col("gpu_count").cast(pl.Int64),
+            pl.col("average_gpu_utilization").cast(pl.Float64),
+            pl.col("average_gpu_memory").cast(pl.Float64),
+            pl.col("max_gpu_utilization").cast(pl.Float64),
+            pl.col("max_gpu_memory").cast(pl.Float64),
+        ).select(RUN_COLUMNS)
