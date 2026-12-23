@@ -302,7 +302,13 @@ class GPUUsageCalculator:
             if gpu_overall_table.is_empty():
                 wandb.log({"warning": "No data available for overall, monthly, and weekly tables"})
 
-    def update_companies(self, gpu_daily_table: pl.DataFrame, gpu_weekly_table: pl.DataFrame, gpu_summary_table: pl.DataFrame):
+    def update_companies(
+        self,
+        gpu_daily_table: pl.DataFrame,
+        gpu_weekly_table: pl.DataFrame,
+        gpu_summary_table: pl.DataFrame,
+        target_company: str = None,
+    ):
         limit = 30
 
         if gpu_daily_table.is_empty():
@@ -310,6 +316,8 @@ class GPUUsageCalculator:
 
         for company_info in CONFIG.companies:
             company = company_info['company']
+            if target_company is not None and company != target_company:
+                continue
             gpu_daily_company_table = gpu_daily_table.filter(pl.col("企業名") == company)
             gpu_weekly_company_table = gpu_weekly_table.filter(pl.col("企業名") == company)
             gpu_summary_company_table = gpu_summary_table.filter(pl.col("company_name") == company)
@@ -411,14 +419,20 @@ class GPUUsageCalculator:
         
         return summary
 
-    def update_tables(self):
+    def update_tables(self, target_company: str = None):
         gpu_overall_table = self.agg_overall()
         gpu_monthly_table = self.agg_monthly()
         gpu_weekly_table = self.agg_weekly()
         gpu_daily_table = self.agg_daily()
         gpu_summary_table = self.agg_summary()
-        self.update_overall(gpu_overall_table, gpu_monthly_table, gpu_weekly_table)
-        self.update_companies(gpu_daily_table, gpu_weekly_table, gpu_summary_table)
+        if target_company is None:
+            self.update_overall(gpu_overall_table, gpu_monthly_table, gpu_weekly_table)
+        self.update_companies(
+            gpu_daily_table,
+            gpu_weekly_table,
+            gpu_summary_table,
+            target_company=target_company,
+        )
 
 if __name__ == "__main__":
     df = pl.read_csv('dev/processed_df.csv', schema={"date": pl.Date, "company_name": pl.Utf8, "project": pl.Utf8, "run_id": pl.Utf8, "tags": pl.Utf8, 

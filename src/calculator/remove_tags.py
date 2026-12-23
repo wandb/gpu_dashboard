@@ -1,7 +1,7 @@
 import wandb
 from src.utils.config import CONFIG
 
-def remove_latest_tags():
+def remove_latest_tags(target_company: str = None):
     # W&B APIの初期化
     api = wandb.Api()
 
@@ -11,7 +11,10 @@ def remove_latest_tags():
     latest_tag = CONFIG.dashboard.tag_for_latest
 
     # CONFIGから会社名のリストを作成
-    company_names = [company['company'] for company in CONFIG.companies]
+    if target_company is None:
+        company_names = [company['company'] for company in CONFIG.companies]
+    else:
+        company_names = [target_company]
 
     # 'latest'タグを持つrunを取得
     runs = api.runs(f"{entity}/{project}", {"tags": {"$in": [latest_tag]}})
@@ -23,7 +26,8 @@ def remove_latest_tags():
         
         # latest_tagと（会社名のいずれかまたは'overall'）がタグに含まれているか確認
         matching_companies = [company for company in company_names if company in tags]
-        if latest_tag in tags and (matching_companies or 'overall' in tags):
+        should_remove_overall = target_company is None and 'overall' in tags
+        if latest_tag in tags and (matching_companies or should_remove_overall):
             # latest_tagを削除
             tags.remove(latest_tag)
             
