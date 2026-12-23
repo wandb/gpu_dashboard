@@ -187,7 +187,7 @@ python main.py [--api WANDB_API_KEY] [--start-date YYYY-MM-DD] [--end-date YYYY-
 
 #### ダッシュボードの健全性チェック
 ```shell
-python src/alart/check_dashboard.py
+python -m src.alart.check_dashboard
 ```
 
 ### 主要コンポーネント

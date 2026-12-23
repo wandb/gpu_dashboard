@@ -186,7 +186,7 @@ python main.py [--api WANDB_API_KEY] [--start-date YYYY-MM-DD] [--end-date YYYY-
 
 #### Checking Dashboard Health
 ```shell
-python src/alart/check_dashboard.py
+python -m src.alart.check_dashboard
 ```
 
 ### Main Components
