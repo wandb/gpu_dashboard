@@ -3,9 +3,9 @@ import polars as pl
 import wandb
 from typing import List
 from src.calculator.blank_table import BlankTable
+from src.tracker.set_gpucount import DEFAULT_GPU_PER_NODE, GPU_PER_NODE_CONFIGS
 from src.utils.config import CONFIG
 
-GPU_PER_NODE = 8
 HOURS_PER_DAY = 24
 MAX_PERCENT = 100
 
@@ -21,12 +21,19 @@ TMP_COLS = (
         "sum_gpu_utilization"
     ),
     (pl.col("average_gpu_memory") * pl.col("duration_hour")).alias("sum_gpu_memory"),
+    pl.col("company")
+    .replace(
+        GPU_PER_NODE_CONFIGS,
+        default=DEFAULT_GPU_PER_NODE,
+        return_dtype=pl.Int64,
+    )
+    .alias("_gpu_per_node"),
 )
 
 AGG_COLS = (
     pl.col("assigned_gpu_node")
     .first()
-    .mul(GPU_PER_NODE * HOURS_PER_DAY)
+    .mul(pl.col("_gpu_per_node").first() * HOURS_PER_DAY)
     .alias("assigned_gpu_hour"),
     pl.col("metrics_hour").sum().alias("total_metrics_hour"),
     pl.col("sum_gpu_utilization").sum(),
@@ -35,6 +42,7 @@ AGG_COLS = (
     pl.col("max_gpu_memory").max(),
     pl.col("run_id").n_unique().alias("n_runs"),
     pl.col("assigned_gpu_node").first(),
+    pl.col("_assigned_days").first(),
 )
 
 METRICS_COLS = (
@@ -65,6 +73,10 @@ SELECT_COLS = (
     pl.col("max_gpu_memory").pipe(fillna_round).alias("最大GPUメモリ利用率(%)"),
     pl.col("n_runs"),
     pl.col("assigned_gpu_node"),
+    # 割当GPU数 = 期間内の割当GPU時間 / (割当日数 × 24h)
+    (pl.col("assigned_gpu_hour") / (pl.col("_assigned_days") * HOURS_PER_DAY))
+    .pipe(fillna_round)
+    .alias("assigned_gpu_count"),
     pl.col("assigned_gpu_hour"),
     pl.col("_total_gpu_hour"),
     pl.col("total_metrics_hour"),
@@ -99,13 +111,22 @@ class GPUUsageCalculator:
                 on=join_keys,
                 how="left",
             )
-            .with_columns((pl.col("duration_hour") * pl.col("gpu_count")).alias("gpu_hour"))
+            .with_columns(
+                pl.col("company")
+                .replace(
+                    GPU_PER_NODE_CONFIGS,
+                    default=DEFAULT_GPU_PER_NODE,
+                    return_dtype=pl.Int64,
+                )
+                .alias("_gpu_per_node"),
+                (pl.col("duration_hour") * pl.col("gpu_count")).alias("gpu_hour"),
+            )
             .group_by(join_keys)
             .agg(
                 pl.col("gpu_hour").sum().pipe(fillna_round).alias("total_gpu_hour"),
                 pl.col("assigned_gpu_node")
                 .first()
-                .mul(GPU_PER_NODE * HOURS_PER_DAY)
+                .mul(pl.col("_gpu_per_node").first() * HOURS_PER_DAY)
                 .alias("assigned_gpu_hour"),
             )
             .with_columns(
@@ -141,7 +162,7 @@ class GPUUsageCalculator:
             return pl.DataFrame(schema={"企業名": pl.Utf8, "日付": pl.Utf8, "合計GPU使用時間(h)": pl.Float64, "GPU稼働率(%)": pl.Float64, 
                                         "平均GPUパフォーマンス率(%)": pl.Float64, "最大GPUパフォーマンス率(%)": pl.Float64, 
                                         "平均GPUメモリ利用率(%)": pl.Float64, "最大GPUメモリ利用率(%)": pl.Float64, 
-                                        "n_runs": pl.Int64, "assigned_gpu_node": pl.Int64, "assigned_gpu_hour": pl.Float64, 
+                                        "n_runs": pl.Int64, "assigned_gpu_node": pl.Float64, "assigned_gpu_count": pl.Float64, "assigned_gpu_hour": pl.Float64,
                                         "_total_gpu_hour": pl.Float64, "total_metrics_hour": pl.Float64})
         
         all_runs_df_without_team = self.add_team()
@@ -178,7 +199,7 @@ class GPUUsageCalculator:
             return pl.DataFrame(schema={"企業名": pl.Utf8, "週開始日": pl.Utf8, "合計GPU使用時間(h)": pl.Float64, "GPU稼働率(%)": pl.Float64, 
                                         "平均GPUパフォーマンス率(%)": pl.Float64, "最大GPUパフォーマンス率(%)": pl.Float64, 
                                         "平均GPUメモリ利用率(%)": pl.Float64, "最大GPUメモリ利用率(%)": pl.Float64, 
-                                        "n_runs": pl.Int64, "assigned_gpu_node": pl.Int64, "assigned_gpu_hour": pl.Float64, 
+                                        "n_runs": pl.Int64, "assigned_gpu_node": pl.Float64, "assigned_gpu_count": pl.Float64, "assigned_gpu_hour": pl.Float64,
                                         "_total_gpu_hour": pl.Float64, "total_metrics_hour": pl.Float64})
         
         # end_dateの週の開始日（月曜日）を計算
@@ -220,7 +241,7 @@ class GPUUsageCalculator:
             return pl.DataFrame(schema={"企業名": pl.Utf8, "日付": pl.Utf8, "合計GPU使用時間(h)": pl.Float64, "GPU稼働率(%)": pl.Float64, 
                                         "平均GPUパフォーマンス率(%)": pl.Float64, "最大GPUパフォーマンス率(%)": pl.Float64, 
                                         "平均GPUメモリ利用率(%)": pl.Float64, "最大GPUメモリ利用率(%)": pl.Float64, 
-                                        "n_runs": pl.Int64, "assigned_gpu_node": pl.Int64, "assigned_gpu_hour": pl.Float64, 
+                                        "n_runs": pl.Int64, "assigned_gpu_node": pl.Float64, "assigned_gpu_count": pl.Float64, "assigned_gpu_hour": pl.Float64,
                                         "_total_gpu_hour": pl.Float64, "total_metrics_hour": pl.Float64})
         
         all_runs_df_without_team = self.add_team().with_columns(pl.col("date").dt.strftime("%Y-%m").alias("year_month"))
@@ -257,7 +278,7 @@ class GPUUsageCalculator:
             return pl.DataFrame(schema={"企業名": pl.Utf8, "日付": pl.Utf8, "合計GPU使用時間(h)": pl.Float64, "GPU稼働率(%)": pl.Float64, 
                                         "平均GPUパフォーマンス率(%)": pl.Float64, "最大GPUパフォーマンス率(%)": pl.Float64, 
                                         "平均GPUメモリ利用率(%)": pl.Float64, "最大GPUメモリ利用率(%)": pl.Float64, 
-                                        "n_runs": pl.Int64, "assigned_gpu_node": pl.Int64, "assigned_gpu_hour": pl.Float64, 
+                                        "n_runs": pl.Int64, "assigned_gpu_node": pl.Float64, "assigned_gpu_count": pl.Float64, "assigned_gpu_hour": pl.Float64,
                                         "_total_gpu_hour": pl.Float64, "total_metrics_hour": pl.Float64})
         
         all_runs_df_without_team = self.add_team()
