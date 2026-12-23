@@ -1,7 +1,7 @@
 import yaml
 import datetime as dt
 from dataclasses import dataclass
-from typing import List, Optional
+from typing import List, Optional, Union
 from easydict import EasyDict
 
 CONFIG_PATH = "config.yaml"
@@ -12,8 +12,8 @@ class TeamConfig:
     company_name: str
     start_date: dt.date
     end_date: dt.date
-    ignore_project_pattern: Optional[str] = None
-    include_project_pattern: Optional[str] = None
+    ignore_project_pattern: Optional[Union[str, List[str]]] = None
+    include_project_pattern: Optional[Union[str, List[str]]] = None
     ignore_users: Optional[List[str]] = None
     include_users: Optional[List[str]] = None
     projects: Optional[List] = None

@@ -18,6 +18,11 @@ from src.tracker.config_parser import parse_configs
 from src.tracker.set_gpucount import set_gpucount
 from src.utils.config import CONFIG
 
+def matches_any(name: str, patterns) -> bool:
+    if isinstance(patterns, str):
+        patterns = [patterns]
+    return any(fnmatch(name, pattern) for pattern in patterns)
+
 def timeout(seconds):
     def decorator(func):
         @wraps(func)
@@ -62,7 +67,7 @@ class RunManager:
                 raise ValueError(f"Unknown company: {target_company}")
         self.start_date = dt.datetime.strptime(date_range[0], "%Y-%m-%d").date()
         self.end_date = dt.datetime.strptime(date_range[1], "%Y-%m-%d").date()
-        self.api = wandb.Api(timeout=60)
+        self.api = wandb.Api(timeout=180)
         self.test_mode = test_mode
         self.total_valid_runs = 0
     
@@ -82,10 +87,10 @@ class RunManager:
                 try:
                     for project in self.api.projects(team_config.team):
                         if include:
-                            if fnmatch(project.name, include):
+                            if matches_any(project.name, include):
                                 projects.append(Project(project=project.name))
                         else:
-                            if not ignore or not fnmatch(project.name, ignore):
+                            if not ignore or not matches_any(project.name, ignore):
                                 projects.append(Project(project=project.name))
                     team_config.projects = projects
                 except Exception as e:
@@ -251,7 +256,7 @@ class RunManager:
         
         print(f"Completed processing {len(project.runs)} runs for {project.project}")
     
-    def __create_metrics_df_with_retry(self, run_path: str, max_retries=3, initial_timeout=5):
+    def __create_metrics_df_with_retry(self, run_path: str, max_retries=3, initial_timeout=30):
         for attempt in range(max_retries):
             try:
                 @timeout(initial_timeout * (attempt + 1))
@@ -278,7 +283,7 @@ class RunManager:
     def __create_metrics_df(self, run_path: str) -> pl.DataFrame:
         try:
             run = self.api.run(path=run_path)
-            metrics_df = pl.from_dataframe(run.history(stream="events", samples=100))
+            metrics_df = pl.from_dataframe(run.history(stream="events", samples=self.__samples_for_run(run)))
             if len(metrics_df) <= 1:
                 return pl.DataFrame()
 
@@ -302,12 +307,29 @@ class RunManager:
             print(f"Error processing run {run_path}: {str(e)}")
             return pl.DataFrame()
     
+    def __samples_for_run(self, run, per_hour: int = 2, min_samples: int = 20, max_samples: int = 20000) -> int:
+        """長時間のrunでも日次集計が粗くならないよう、稼働時間に応じてsamples数を決める（既定は30分に1点）"""
+        try:
+            runtime_sec = float(run.summary.get("_runtime") or 0)
+            if runtime_sec <= 0:
+                # crashしたrunは_runtimeが0になることがある
+                created_at, heartbeat_at = (
+                    dt.datetime.fromisoformat(run._attrs[key].replace("Z", "+00:00"))
+                    for key in ("createdAt", "heartbeatAt")
+                )
+                runtime_sec = (heartbeat_at - created_at).total_seconds()
+            samples = int(runtime_sec / 3600 * per_hour)
+        except Exception as e:
+            print(f"Could not determine the runtime of {run}: {e}. Using {min_samples} samples.")
+            samples = min_samples
+        return max(min_samples, min(samples, max_samples))
+
     def __add_datetime_and_filter(self, metrics_df: pl.DataFrame) -> pl.DataFrame:
         return (
             metrics_df
             .with_columns(
                 pl.col("_timestamp")
-                .map_elements(lambda x: dt.datetime.fromtimestamp(x))
+                .map_elements(lambda x: dt.datetime.fromtimestamp(x), return_dtype=pl.Datetime)
                 .alias("datetime")
             )
             .filter(
@@ -330,7 +352,7 @@ class RunManager:
         gpu_ptn = "^system\.gpu\.\d+\.gpu$"
         memory_ptn = "^system\.gpu\.\d+\.memory$"
         
-        return (
+        daily_df = (
             df
             .with_columns(pl.col("datetime").dt.date().alias("date"))
             .melt(
@@ -340,24 +362,27 @@ class RunManager:
                 variable_name="gpu",
                 value_name="value",
             )
-            .with_columns(pl.col("gpu").map_elements(lambda x: x.split(".")[-1]))
+            .with_columns(pl.col("gpu").map_elements(lambda x: x.split(".")[-1], return_dtype=pl.Utf8))
             .group_by(["date", "gpu"])
             .agg(
                 pl.col("value").mean().alias("average"),
                 pl.col("value").max().alias("max"),
-                pl.col("_timestamp")
-                .map_elements(lambda x: (max(x) - min(x)) / 60**2)
-                .alias("metrics_hours"),
             )
             .pivot(index="date", columns="gpu", values=["average", "max"])
-            .rename({f"{prefix}_gpu_gpu": f"{prefix}_gpu_utilization" for prefix in ("average", "max")})
-            .select(
-                pl.col("date").cast(pl.Date),
-                pl.col("average_gpu_utilization").cast(pl.Float64),
-                pl.col("max_gpu_utilization").cast(pl.Float64),
-                pl.col("average_gpu_memory").cast(pl.Float64),
-                pl.col("max_gpu_memory").cast(pl.Float64),
-            )
+        )
+        # GPU使用率とメモリの片方しか記録されていないrunでは、無い方をnullにする
+        metrics_columns = {
+            "average_gpu_gpu": "average_gpu_utilization",
+            "max_gpu_gpu": "max_gpu_utilization",
+            "average_gpu_memory": "average_gpu_memory",
+            "max_gpu_memory": "max_gpu_memory",
+        }
+        return daily_df.select(
+            pl.col("date").cast(pl.Date),
+            *(
+                (pl.col(source) if source in daily_df.columns else pl.lit(None)).cast(pl.Float64).alias(name)
+                for source, name in metrics_columns.items()
+            ),
         )
     
     def __create_run_df(self, run: Run, company_name: str) -> pl.DataFrame:
