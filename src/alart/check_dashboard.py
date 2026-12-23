@@ -21,7 +21,7 @@ class Config:
         with open(config_path, "r") as f:
             self.data = EasyDict(yaml.safe_load(f))
         self.LOCAL_TZ = pytz.timezone("Asia/Tokyo")
-        self.TARGET_DATE = dt.datetime.now(self.LOCAL_TZ).date() + dt.timedelta(days=-1)
+        self.TARGET_DATE = dt.datetime.now(self.LOCAL_TZ).date()
         self.TARGET_DATE_STR = self.TARGET_DATE.strftime("%Y-%m-%d")
 
 class DashboardChecker:

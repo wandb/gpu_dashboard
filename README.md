@@ -204,7 +204,7 @@ python src/alart/check_dashboard.py
 ### Program Processing Steps
 - Fetch latest data (src/tracker/)
     - Set start_date and end_date
-        - If unspecified, both values default to yesterday's date
+        - If unspecified, both values default to today's date
     - Create a list of companies
     - Fetch projects for each company [Public API]
     - Fetch runs for each project [Private API]
