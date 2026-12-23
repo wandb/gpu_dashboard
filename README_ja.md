@@ -205,7 +205,7 @@ python src/alart/check_dashboard.py
 ### プログラムの処理手順
 - 最新データ取得(src/tracker/)
     - start_dateとend_dateを設定
-        - 未指定の場合はデフォルトで両方の値が昨日の日付に設定される
+        - 未指定の場合はデフォルトで両方の値が今日の日付に設定される
     - companyのリストを作成
     - companyごとにprojectを取得[Public API]
     - projectごとにrunを取得[Private API]

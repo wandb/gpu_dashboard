@@ -13,17 +13,17 @@ def validate_dates(start_date, end_date):
     # 今日の日付を取得
     LOCAL_TZ = pytz.timezone("Asia/Tokyo")
     default_start = dt.date(2024, 10, 25)
-    default_end = dt.datetime.now(LOCAL_TZ).date() + dt.timedelta(days=-1)
+    default_end = dt.datetime.now(LOCAL_TZ).date()
 
     if start_date is None and end_date is None:
-        # 両方指定なしの場合、昨日の日付を両方に設定
+        # 両方指定なしの場合、今日の日付を両方に設定
         return default_end.strftime("%Y-%m-%d"), default_end.strftime("%Y-%m-%d")
     elif start_date is None:
         # start_dateが指定されていない場合、デフォルトを2024-10-25に設定
         start = default_start
         end = dt.datetime.strptime(end_date, "%Y-%m-%d").date()
     elif end_date is None:
-        # end_dateが指定されていない場合、昨日の日付を設定
+        # end_dateが指定されていない場合、今日の日付を設定
         start = dt.datetime.strptime(start_date, "%Y-%m-%d").date()
         end = default_end
     else:
