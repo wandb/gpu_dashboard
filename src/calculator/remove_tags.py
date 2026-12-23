@@ -16,8 +16,8 @@ def remove_latest_tags(target_company: str = None):
     else:
         company_names = [target_company]
 
-    # 'latest'タグを持つrunを取得
-    runs = api.runs(f"{entity}/{project}", {"tags": {"$in": [latest_tag]}})
+    # サーバー側のタグフィルタは結果に漏れが出ることがあるため、全runを取得してここで判定する
+    runs = api.runs(f"{entity}/{project}", per_page=500)
 
     removed_count = 0
     for run in runs:
