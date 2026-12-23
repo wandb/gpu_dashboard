@@ -46,8 +46,21 @@ def timeout(seconds):
     return decorator
 
 class RunManager:
-    def __init__(self, date_range: List, test_mode: bool = False):
+    def __init__(
+        self,
+        date_range: List,
+        test_mode: bool = False,
+        target_company: str = None,
+    ):
         self.team_configs = parse_configs(CONFIG)
+        if target_company is not None:
+            self.team_configs = [
+                team_config
+                for team_config in self.team_configs
+                if team_config.company_name == target_company
+            ]
+            if not self.team_configs:
+                raise ValueError(f"Unknown company: {target_company}")
         self.start_date = dt.datetime.strptime(date_range[0], "%Y-%m-%d").date()
         self.end_date = dt.datetime.strptime(date_range[1], "%Y-%m-%d").date()
         self.api = wandb.Api(timeout=60)
