@@ -1,6 +1,6 @@
 wandb==0.30.0
 polars==0.20.3
-pyarrow==14.0.2
+pyarrow==26.0.1
 pandas==2.1.4
 easydict==1.12
 numpy==1.26.4
